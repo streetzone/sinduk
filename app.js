@@ -311,7 +311,21 @@ const view = m => guard(async () => {
   closeViewer(); current = m;
   $('vName').textContent = m.name; $('viewer').hidden = false;
   const body = $('vBody'), tools = [];
-  if (m.type === 'note') body.append(el('pre', { textContent: m.text }));
+  if (m.type === 'note') {
+  const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  let html = esc(m.text || "")
+    .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/g, "<u>$1</u>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/_([^_]+)_/g, "<em>$1</em>")
+    .replace(/^# (.*)$/gm, "<h2 style='margin:6px 0'>$1</h2>")
+    .replace(/^- \[ \] (.*)$/gm, "☐ $1")
+    .replace(/^- \[x\] (.*)$/gm, "☑ $1")
+    .replace(/^- (.*)$/gm, "• $1")
+    .replace(/^&gt; (.*)$/gm, "<blockquote style='border-left:3px solid var(--accent,#d4af37);padding-left:8px;opacity:.85;margin:4px 0'>$1</blockquote>");
+  const pre = el('div', { style: 'white-space:pre-wrap;line-height:1.6;padding:4px 2px;' });
+  pre.innerHTML = html;
+  body.append(pre);
+}
   else if (m.type === 'link') body.append(el('p', { textContent: m.text }), btn('Open link', () => native ? native.open(m.text) : window.open(m.text, '_blank', 'noopener,noreferrer'), 'primary'));
   if (m.type === 'note' || m.type === 'link') tools.push(btn('Copy', () => copyText(m.text)), btn('Edit', () => textForm(m.type, m)));
   if (m.chunks) {
@@ -330,7 +344,7 @@ const view = m => guard(async () => {
           tools.push(btn('Gallery Pro', () => window.SindukPro && SindukPro.openPhotoViewer(currentURL, m.name), 'primary'), btn('Rotate', () => { deg += 90; apply(); }), btn('Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
         } else if (pdf) body.append(el('iframe', { src: currentURL }), el('small', { textContent: 'If the PDF does not show, download it.' }));
         else {
-          if (m.type === 'video' && window.SindukPro && SindukPro.openVideoPlayer) { const _u = currentURL, _n = m.name; closeViewer(); SindukPro.openVideoPlayer(_u, _n, { onDownload: () => download(m), onShare: () => share([m]) }); return; }
+          if (m.type === 'video' && window.SindukPro && SindukPro.openVideoPlayer) { const _u = currentURL, _n = m.name; $('viewer').hidden = true; $('vBody').replaceChildren(); $('vTools').replaceChildren(); SindukPro.openVideoPlayer(_u, _n, { onDownload: () => download(m), onShare: () => share([m]), onClose: () => { if (_u) URL.revokeObjectURL(_u); currentURL = ''; current = null; } }); return; }
           const p = el(m.type, { src: currentURL, controls: true, autoplay: true, playsInline: true });
           p.onerror = () => toast('This format cannot be played. Download it instead.');
           body.append(p);
