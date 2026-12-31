@@ -1,6 +1,6 @@
 'use strict';
 const native = window.Native;
-const VERSION = native ? native.version() : '2.0.0';
+const VERSION = native ? native.version() : '2.1.0';
 const CHUNK = 4 * 1024 * 1024, ITER = 310000;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -44,16 +44,20 @@ async function makeConfig(pin, raw) {
 const unwrap = async (pin, c) => new Uint8Array(await open_(await kek(pin, c.salt, c.iter), c.wrapped, 'master'));
 
 /* ---------- state ---------- */
-let master = null, items = [], tab = 'all', selecting = false, busy = false, picking = 0;
+let master = null, items = [], tab = null, selecting = false, busy = false, picking = 0;
 const selected = new Set();
-const TABS = [['all', 'All'], ['fav', 'Favorites'], ['photo', 'Photos'], ['video', 'Videos'], ['audio', 'Audio'], ['file', 'Files'], ['app', 'Apps'], ['link', 'Links'], ['note', 'Notes']];
+const TABS = [['fav', 'Favorites'], ['photo', 'Photos'], ['video', 'Videos'], ['audio', 'Audio'], ['file', 'Files'], ['app', 'Apps'], ['link', 'Links'], ['note', 'Notes']];
 const PATHS = {
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01', video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   audio: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4', app: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
   note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5', star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
-  more: 'M12 5h.01M12 12h.01M12 19h.01'
+  more: 'M12 5h.01M12 12h.01M12 19h.01', fav: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+  back: 'M15 5l-7 7 7 7', key: 'M11 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M11 12h10M17 12v4M21 12v3',
+  backup: 'M12 15V4M7 9l5-5 5 5M5 15v5h14v-5', restore: 'M12 4v11M7 10l5 5 5-5M5 15v5h14v-5',
+  dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', shield: 'M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z',
+  refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'
 };
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
@@ -77,6 +81,7 @@ function sheet(title, ...nodes) {
 }
 function closeSheet() { $('sheet').hidden = true; $('sheetBox').replaceChildren(); }
 const btn = (label, fn, cls) => el('button', { textContent: label, onclick: fn, className: cls || '' });
+const row = (name, label, fn) => el('button', { className: 'item', onclick: fn }, icon(name), el('span', { textContent: label }));
 let answer = null;
 function dialog(title, { text = '', input, value = '', ok = 'OK', cancel = 'Cancel', danger } = {}) {
   answer?.(null);
@@ -158,7 +163,7 @@ async function setup() {
 }
 function lock() {
   if (!master) return;
-  master = null; items = []; selected.clear(); selecting = false;
+  master = null; items = []; selected.clear(); selecting = false; tab = null; $('cats').replaceChildren();
   answer?.(null); closeViewer(); closeSheet(); $('list').replaceChildren(); $('search').value = '';
   pinScreen('unlock', 'Enter your PIN');
 }
@@ -353,12 +358,23 @@ function step(d) {
 function visible() {
   const q = $('search').value.toLowerCase(), s = $('sort').value;
   return items
-    .filter(m => (tab === 'all' || (tab === 'fav' ? m.fav : m.type === tab)) && (m.name + ' ' + (m.text || '')).toLowerCase().includes(q))
+    .filter(m => (tab === null || (tab === 'fav' ? m.fav : m.type === tab)) && (m.name + ' ' + (m.text || '')).toLowerCase().includes(q))
     .sort((a, b) => s === 'name' ? a.name.localeCompare(b.name) : s === 'size' ? b.size - a.size : b.date - a.date);
 }
+function openTab(k) {
+  tab = k; selecting = false; selected.clear(); $('search').value = ''; render(); scrollTo(0, 0);
+}
 function render() {
-  $('tabs').replaceChildren(...TABS.map(([k, label]) => btn(label, () => { tab = k; render(); }, k === tab ? 'on' : '')));
-  const list = visible();
+  const home = tab === null && !$('search').value.trim();
+  $('cats').hidden = !home; $('summary').hidden = !home;
+  $('listHead').hidden = tab === null; $('listBar').hidden = home; $('list').hidden = home;
+  $('listTitle').textContent = TABS.find(t => t[0] === tab)?.[1] || '';
+  if (home) selecting = false;
+  $('cats').replaceChildren(...TABS.map(([k, label]) => {
+    const n = items.filter(m => k === 'fav' ? m.fav : m.type === k).length;
+    return el('button', { onclick: () => openTab(k) }, icon(k), el('b', { textContent: label }), el('small', { textContent: `${n} ${n === 1 ? 'item' : 'items'}` }));
+  }));
+  const list = home ? [] : visible();
   $('list').replaceChildren(...list.map(m => {
     const th = el('div', { className: 'th' });
     th.append(m.thumb ? el('img', { src: m.thumb, alt: '' }) : icon(m.type));
@@ -371,7 +387,7 @@ function render() {
         btn('Download', () => { closeSheet(); download([m]); }), btn('Share', () => { closeSheet(); share([m]); }),
         btn('Delete', () => { closeSheet(); remove([m]); }, 'danger')) }, icon('more')));
   }));
-  if (!list.length) $('list').append(el('li', { className: 'empty', textContent: 'Nothing here yet. Tap + to add.' }));
+  if (!list.length) $('list').append(el('li', { className: 'empty', textContent: $('search').value.trim() ? 'No matching title.' : 'Nothing here yet. Tap + to add.' }));
   const total = items.reduce((a, m) => a + m.size, 0);
   $('stats').textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${fmt(total)}`;
   navigator.storage?.estimate?.().then(e => { $('meter').style.width = Math.max(1, e.usage / e.quota * 100) + '%'; $('space').textContent = `${fmt(Math.max(0, e.quota - e.usage))} available`; });
@@ -381,7 +397,11 @@ function render() {
 
 /* ---------- backup / restore ---------- */
 const u32 = n => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n); return b; };
-const b64 = u => btoa(String.fromCharCode(...u));
+const b64 = u => {
+  let text = '';
+  for (let i = 0; i < u.length; i += 0x8000) text += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(text);
+};
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const backup = () => guard(async () => {
   const c = await dbGet('config', 'main');
@@ -431,8 +451,8 @@ const restore = file => guard(async () => {
 function addMenu() {
   const pick = accept => () => { closeSheet(); $('pick').accept = accept; picking = Date.now(); $('pick').click(); };
   sheet('Add to vault',
-    btn('Photos', pick('image/*')), btn('Videos', pick('video/*')), btn('Audio', pick('audio/*')),
-    btn('Files and APKs', pick('')), btn('Link', () => textForm('link')), btn('Private note', () => textForm('note')));
+    row('photo', 'Photos', pick('image/*')), row('video', 'Videos', pick('video/*')), row('audio', 'Audio', pick('audio/*')),
+    row('file', 'Files and APKs', pick('')), row('link', 'Link', () => textForm('link')), row('note', 'Private note', () => textForm('note')));
 }
 function passwordTool() {
   const out = el('input', { readOnly: true });
@@ -449,15 +469,15 @@ const lockAfter = () => +(localStorage.getItem('sk-lock') ?? 30);
 function settings() {
   const sel = el('select', {}, ...[[0, 'Immediately'], [30, '30 seconds'], [120, '2 minutes'], [600, '10 minutes']].map(([v, t]) => new Option(t, v)));
   sel.value = lockAfter(); sel.onchange = () => localStorage.setItem('sk-lock', sel.value);
-  const secure = native && btn('', () => { native.setSecure(!native.secure()); setTimeout(label, 100); });
-  const label = () => secure && (secure.textContent = 'Block screenshots: ' + (native.secure() ? 'On' : 'Off'));
+  const secure = native && row('shield', '', () => { native.setSecure(!native.secure()); setTimeout(label, 100); });
+  const label = () => secure && (secure.lastChild.textContent = 'Block screenshots: ' + (native.secure() ? 'On' : 'Off'));
   label();
   sheet('Settings',
-    el('small', { textContent: 'Auto-lock after leaving the app' }), sel,
-    btn('Change PIN', changePin), btn('Create encrypted backup', () => { closeSheet(); backup(); }),
-    btn('Restore from backup', () => { closeSheet(); picking = Date.now(); $('restorePick').click(); }),
-    btn('Password generator', passwordTool), secure,
-    native && btn('Check for updates', checkUpdate),
+    el('label', { className: 'item' }, icon('clock'), el('span', { textContent: 'Auto-lock' }), sel),
+    row('key', 'Change PIN', changePin), row('backup', 'Create encrypted backup', () => { closeSheet(); backup(); }),
+    row('restore', 'Restore from backup', () => { closeSheet(); picking = Date.now(); $('restorePick').click(); }),
+    row('dice', 'Password generator', passwordTool), secure,
+    native && row('refresh', 'Check for updates', checkUpdate),
     el('small', { textContent: 'Version ' + VERSION }));
 }
 async function changePin() {
@@ -488,6 +508,7 @@ window.goBack = () => {
   if (answer) answer(null);
   else if (!$('sheet').hidden) closeSheet();
   else if (!$('viewer').hidden) closeViewer();
+  else if (tab !== null || $('search').value) openTab(null);
   else return false;
   return true;
 };
@@ -498,7 +519,7 @@ addEventListener('keydown', e => { if (!$('lock').hidden) { if (/^\d$/.test(e.ke
 $('lockBtn').onclick = lock;
 $('settingsBtn').onclick = settings;
 $('fab').onclick = addMenu;
-$('search').oninput = render; $('sort').onchange = render;
+$('search').oninput = render; $('backBtn').onclick = () => openTab(null); $('backBtn').append(icon('back')); $('sort').onchange = render;
 $('selectBtn').onclick = () => { selecting = !selecting; selected.clear(); render(); };
 $('selBar').onclick = e => {
   const a = e.target.dataset.sel, list = [...selected];

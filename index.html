@@ -28,15 +28,16 @@
     <button id="settingsBtn" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
     <button id="lockBtn" aria-label="Lock"><svg class="ic" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
   </header>
-  <div class="summary">
+  <div class="summary" id="summary">
     <p id="stats"></p>
     <div class="meter"><i id="meter"></i></div>
     <small id="space"></small>
   </div>
 
-  <input id="search" type="search" placeholder="Search" autocomplete="off">
-  <nav id="tabs"></nav>
-  <div class="bar">
+  <input id="search" type="search" placeholder="Search by title" autocomplete="off">
+  <nav id="cats"></nav>
+  <div id="listHead" hidden><button id="backBtn" class="plain" aria-label="Back"></button><h2 id="listTitle"></h2></div>
+  <div class="bar" id="listBar">
     <select id="sort" aria-label="Sort"><option value="new">Newest</option><option value="name">Name</option><option value="size">Largest</option></select>
     <button id="selectBtn">Select</button>
   </div>
