@@ -200,8 +200,7 @@ window.SindukPro = (function () {
     };
     const insertLine = (prefix) => {
       const s = textarea.selectionStart, val = textarea.value;
-      textarea.value = val.slice(0, s) + "
-" + prefix + val.slice(s);
+      textarea.value = val.slice(0, s) + "\n" + prefix + val.slice(s);
       textarea.focus(); updateCount();
     };
 
