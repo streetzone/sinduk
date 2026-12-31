@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0d17">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta name="theme-color" content="#111315">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'">
 <title>Sinduk Vault</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
@@ -15,8 +15,8 @@
 
 <section id="lock">
   <img src="icon.svg" alt="" class="logo">
-  <h1>Sinduk <b>Vault</b></h1>
-  <p id="pinTitle">PIN din</p>
+  <h1>Sinduk Vault</h1>
+  <p id="pinTitle">Enter your PIN</p>
   <div id="dots"></div>
   <p id="pinMsg" role="alert"></p>
   <div id="pad"></div>
@@ -24,35 +24,25 @@
 
 <main id="app" hidden>
   <header>
-    <img src="icon.svg" alt=""><strong>Sinduk <b>Vault</b></strong>
-    <button id="settingsBtn" aria-label="Settings">⚙️</button>
-    <button id="lockBtn" aria-label="Lock">🔒</button>
+    <img src="icon.svg" alt=""><strong>Sinduk Vault</strong>
+    <button id="settingsBtn" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+    <button id="lockBtn" aria-label="Lock"><svg class="ic" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
   </header>
-  <div id="updateBar" hidden>Notun update ache <button id="updateNow">Update koro</button></div>
-
-  <div class="hero">
-    <svg viewBox="0 0 200 160" aria-hidden="true">
-      <circle cx="120" cy="80" r="70" fill="none" stroke="#f5c96a" stroke-opacity=".25" stroke-width="2"/>
-      <circle cx="120" cy="80" r="50" fill="none" stroke="#f5c96a" stroke-opacity=".5" stroke-width="8" stroke-dasharray="6 9"/>
-      <circle cx="120" cy="80" r="26" fill="#f5c96a"/>
-      <path d="M120 66a9 9 0 0 1 4 17l3 13h-14l3-13a9 9 0 0 1 4-17z" fill="#171a2e"/>
-    </svg>
-    <small>AES-256 ENCRYPTED</small>
-    <h2>Apnar gopon sinduk</h2>
+  <div class="summary">
     <p id="stats"></p>
     <div class="meter"><i id="meter"></i></div>
     <small id="space"></small>
   </div>
 
-  <input id="search" type="search" placeholder="🔍 Khujun…" autocomplete="off">
+  <input id="search" type="search" placeholder="Search" autocomplete="off">
   <nav id="tabs"></nav>
   <div class="bar">
-    <select id="sort" aria-label="Sort"><option value="new">Notun age</option><option value="name">Naam</option><option value="size">Boro age</option></select>
+    <select id="sort" aria-label="Sort"><option value="new">Newest</option><option value="name">Name</option><option value="size">Largest</option></select>
     <button id="selectBtn">Select</button>
   </div>
-  <div id="selBar" hidden><span id="selCount"></span><button data-sel="download">⬇ Download</button><button data-sel="share">↗ Share</button><button data-sel="delete">🗑 Delete</button></div>
+  <div id="selBar" hidden><span id="selCount"></span><button data-sel="download">Download</button><button data-sel="share">Share</button><button data-sel="delete">Delete</button></div>
   <ul id="list"></ul>
-  <button id="fab" aria-label="Add">＋</button>
+  <button id="fab" aria-label="Add">+</button>
 </main>
 
 <div id="sheet" hidden><div id="sheetBox"></div></div>
@@ -61,6 +51,7 @@
   <div id="vBody"></div>
   <div id="vTools"></div>
 </div>
+<div id="dialog" hidden><div id="dialogBox"></div></div>
 <div id="busy" hidden><div><b id="busyText"></b><div class="meter"><i id="busyBar"></i></div></div></div>
 <div id="toast" hidden></div>
 <div id="cover" hidden><img src="icon.svg" alt=""></div>

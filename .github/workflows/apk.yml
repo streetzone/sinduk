@@ -2,7 +2,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    paths: ['android/**', '.github/workflows/apk.yml']
+    paths: ['android/**', '.github/workflows/apk.yml', '*.js', '*.html', '*.css']
 permissions:
   contents: write
 jobs:
@@ -20,9 +20,10 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASS }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > android/app/sinduk.jks
+          mkdir -p android/app/src/main/assets && cp index.html app.js style.css icon.svg android/app/src/main/assets/
           gradle -p android assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk Sinduk-Vault.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v1.0.${{ github.run_number }}" Sinduk-Vault.apk --title "Sinduk Vault 1.0.${{ github.run_number }}" --notes "Android APK"
+        run: gh release create "v2.0.${{ github.run_number }}" Sinduk-Vault.apk --title "Sinduk Vault 2.0.${{ github.run_number }}" --notes "Android APK"

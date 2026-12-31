@@ -1,5 +1,6 @@
 'use strict';
-const VERSION = '1.0.0';
+const native = window.Native;
+const VERSION = native ? native.version() : '2.0.0';
 const CHUNK = 4 * 1024 * 1024, ITER = 310000;
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -45,8 +46,20 @@ const unwrap = async (pin, c) => new Uint8Array(await open_(await kek(pin, c.sal
 /* ---------- state ---------- */
 let master = null, items = [], tab = 'all', selecting = false, busy = false, picking = 0;
 const selected = new Set();
-const TABS = [['all', 'Shob'], ['fav', '⭐ Favourite'], ['photo', '🖼 Photo'], ['video', '🎬 Video'], ['audio', '🎵 Audio'], ['file', '📄 File'], ['app', '📦 App'], ['link', '🔗 Link'], ['note', '📝 Note']];
-const ICON = { photo: '🖼', video: '🎬', audio: '🎵', file: '📄', app: '📦', link: '🔗', note: '📝' };
+const TABS = [['all', 'All'], ['fav', 'Favorites'], ['photo', 'Photos'], ['video', 'Videos'], ['audio', 'Audio'], ['file', 'Files'], ['app', 'Apps'], ['link', 'Links'], ['note', 'Notes']];
+const PATHS = {
+  photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01', video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
+  audio: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4', app: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
+  note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5', star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+  more: 'M12 5h.01M12 12h.01M12 19h.01'
+};
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'ic'); p.setAttribute('d', PATHS[name]); svg.append(p);
+  return svg;
+}
 
 /* ---------- ui helpers ---------- */
 function el(tag, props, ...kids) {
@@ -59,16 +72,37 @@ function progress(text, p) { $('busy').hidden = false; $('busyText').textContent
 const done = () => $('busy').hidden = true;
 const fmt = n => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1e3) + ' KB';
 function sheet(title, ...nodes) {
-  $('sheetBox').replaceChildren(el('h3', { textContent: title }), ...nodes, el('button', { textContent: 'Bondho', onclick: closeSheet }));
+  $('sheetBox').replaceChildren(el('h3', { textContent: title }), ...nodes.filter(Boolean), el('button', { textContent: 'Close', onclick: closeSheet }));
   $('sheet').hidden = false;
 }
 function closeSheet() { $('sheet').hidden = true; $('sheetBox').replaceChildren(); }
 const btn = (label, fn, cls) => el('button', { textContent: label, onclick: fn, className: cls || '' });
+let answer = null;
+function dialog(title, { text = '', input, value = '', ok = 'OK', cancel = 'Cancel', danger } = {}) {
+  answer?.(null);
+  return new Promise(resolve => {
+    const field = input ? el('input', { type: input, value, inputMode: input === 'password' ? 'numeric' : 'text' }) : null;
+    answer = v => { answer = null; $('dialog').hidden = true; resolve(v); };
+    $('dialogBox').replaceChildren(...[el('h3', { textContent: title }), text && el('p', { textContent: text }), field,
+      el('div', { className: 'row' }, btn(cancel, () => answer(null)), btn(ok, () => answer(field ? field.value : true), danger ? 'danger' : 'primary'))].filter(Boolean));
+    $('dialog').hidden = false; field?.focus();
+  });
+}
+async function sendNative(blob, name, forShare) {
+  if (!native.begin(name, blob.type || 'application/octet-stream', forShare)) throw new Error('Could not create the file');
+  const step = 512 * 1024;
+  for (let at = 0; at < blob.size; at += step) {
+    progress(forShare ? 'Preparing to share' : 'Saving', at / blob.size);
+    if (!native.write(b64(new Uint8Array(await blob.slice(at, at + step).arrayBuffer())))) throw new Error('Could not write the file. Check free space.');
+  }
+  if (!native.end()) throw new Error('Could not finish the file');
+}
+const copyText = t => { native ? native.copy(t) : navigator.clipboard.writeText(t); toast('Copied'); };
 async function guard(fn) {
   if (busy) return;
   busy = true;
   try { await fn(); }
-  catch (e) { console.error(e); toast(e && e.name === 'QuotaExceededError' ? 'Phone storage e jayga nei' : 'Kaj ta holo na: ' + (e.message || e.name)); }
+  catch (e) { console.error(e); toast(e && e.name === 'QuotaExceededError' ? 'Not enough storage space' : 'Something went wrong: ' + (e.message || e.name)); }
   finally { busy = false; done(); }
 }
 
@@ -90,24 +124,24 @@ function press(k) {
 async function submit() {
   const p = pin; pin = ''; dots();
   const msg = t => $('pinMsg').textContent = t;
-  if (p.length < 4) return msg('Komkhe 4 ta digit din');
+  if (p.length < 4) return msg('Use at least 4 digits');
   checking = true;
   try {
     if (mode === 'new') {
-      if (!first) { first = p; $('pinTitle').textContent = 'PIN abar din'; msg(''); return; }
-      if (p !== first) { first = ''; $('pinTitle').textContent = 'Notun PIN din'; return msg('Duto PIN mileni'); }
+      if (!first) { first = p; $('pinTitle').textContent = 'Confirm your PIN'; msg(''); return; }
+      if (p !== first) { first = ''; $('pinTitle').textContent = 'Enter a new PIN'; return msg('PINs do not match'); }
       return await onPin(p);
     }
     const wait = Math.ceil((+localStorage.getItem('sk-until') - Date.now()) / 1000);
-    if (wait > 0) return msg(`${wait} second opekkha korun`);
-    msg('Check hocche…');
+    if (wait > 0) return msg(`Wait ${wait} seconds`);
+    msg('Checking…');
     let raw;
     try { raw = await unwrap(p, await dbGet('config', 'main')); }
     catch {
       const n = 1 + +localStorage.getItem('sk-fail');
       localStorage.setItem('sk-fail', n);
       if (n >= 5) localStorage.setItem('sk-until', Date.now() + Math.min(30 * 2 ** (n - 5), 3600) * 1000);
-      return msg('Bhul PIN');
+      return msg('Wrong PIN');
     }
     localStorage.removeItem('sk-fail'); localStorage.removeItem('sk-until');
     master = await importMaster(raw); raw.fill(0);
@@ -115,7 +149,7 @@ async function submit() {
   } finally { checking = false; }
 }
 async function setup() {
-  pinScreen('new', 'Notun PIN din (4–12 digit). Bhulle data ferot asbe na!', async p => {
+  pinScreen('new', 'Create a PIN (4–12 digits). It cannot be recovered.', async p => {
     const raw = rand(32);
     await dbPut('config', 'main', await makeConfig(p, raw));
     master = await importMaster(raw); raw.fill(0);
@@ -125,8 +159,8 @@ async function setup() {
 function lock() {
   if (!master) return;
   master = null; items = []; selected.clear(); selecting = false;
-  closeViewer(); closeSheet(); $('list').replaceChildren(); $('search').value = '';
-  pinScreen('unlock', 'PIN din');
+  answer?.(null); closeViewer(); closeSheet(); $('list').replaceChildren(); $('search').value = '';
+  pinScreen('unlock', 'Enter your PIN');
 }
 async function enter() {
   items = [];
@@ -159,7 +193,7 @@ async function writeBlob(id, blob, label) {
 async function readBlob(m, label) {
   const parts = [];
   for (let i = 0; i < m.chunks; i++) {
-    progress(label || 'Unlock hocche…', i / m.chunks);
+    progress(label || 'Decrypting', i / m.chunks);
     parts.push(new Blob([await open_(master, await dbGet('chunks', `${m.id}:${i}`), `${m.id}:${i}`)]));
   }
   return new Blob(parts, { type: m.mime || 'application/octet-stream' });
@@ -185,34 +219,46 @@ function thumb(file, type) {
   });
 }
 const addFiles = files => guard(async () => {
-  let n = 0;
+  const added = [];
   for (const f of files) {
     const id = crypto.randomUUID(), type = kind(f);
-    const chunks = await writeBlob(id, f, `Lock hocche ${++n}/${files.length}: ${f.name}`);
+    const chunks = await writeBlob(id, f, `Encrypting ${added.length + 1} of ${files.length}`);
+    // read every part back before the original may be deleted
+    let bytes = 0;
+    for (let i = 0; i < chunks; i++) bytes += (await open_(master, await dbGet('chunks', `${id}:${i}`), `${id}:${i}`)).byteLength;
+    if (bytes !== f.size) throw new Error('Verification failed for ' + f.name);
     const m = { id, type, name: f.name, mime: f.type, size: f.size, chunks, date: Date.now(), fav: false, thumb: await thumb(f, type) };
-   
-    await saveMeta(m); items.push(m); render();
+    await saveMeta(m); items.push(m); added.push({ name: f.name, size: f.size }); render();
   }
-  sheet(`${n} ta jinis vault e lock holo ✅`, el('p', { textContent: 'Mone rakhben: asol file ta ekhono Gallery / File Manager e ache. Sheta lukate hole oikhan theke (ar Trash theke) nije delete korun. Delete korar age ekbar vault e khule dekhe nin.' }));
+  done();
+  const count = `${added.length} ${added.length === 1 ? 'file' : 'files'}`;
+  if (!native) return void toast(`${count} added. The originals are still on your phone.`);
+  if (await dialog('Remove originals?', { text: `${count} saved in the vault. Removing the originals deletes them permanently from the gallery and file manager. The vault will hold the only copy on this phone.`, ok: 'Remove', cancel: 'Keep' })) {
+    picking = Date.now(); native.remove(JSON.stringify(added));
+  }
 });
+window.onRemoved = (ok, bad) => {
+  picking = 0;
+  dialog(bad ? 'Some originals remain' : 'Originals removed', { text: bad ? `Removed: ${ok}. Not removed: ${bad}. Delete those yourself in your file manager.` : `Removed: ${ok}. Copies in cloud backups or other apps are not affected.`, cancel: 'Close' });
+};
 function textForm(type, m) {
   const name = el('input', { placeholder: 'Title', value: m?.name || '' });
-  const body = type === 'link' ? el('input', { placeholder: 'https://…', type: 'url', value: m?.text || '' }) : el('textarea', { placeholder: 'Ekhane likhun…', value: m?.text || '' });
-  sheet(type === 'link' ? 'Link' : 'Gopon note', name, body, btn('Save', async () => {
+  const body = type === 'link' ? el('input', { placeholder: 'https://…', type: 'url', value: m?.text || '' }) : el('textarea', { placeholder: 'Write here', value: m?.text || '' });
+  sheet(type === 'link' ? 'Link' : 'Private note', name, body, btn('Save', async () => {
     let text = body.value.trim();
-    if (!text) return toast('Khali rakha jabe na');
+    if (!text) return toast('This cannot be empty');
     if (type === 'link') {
       if (!/^[a-z][a-z0-9+.-]*:/i.test(text)) text = 'https://' + text;
-      if (!/^https?:\/\//i.test(text)) return toast('Shudhu http / https link');
+      if (!/^https?:\/\//i.test(text)) return toast('Only http and https links are allowed');
     }
     const x = m || { id: crypto.randomUUID(), type, date: Date.now(), fav: false };
     Object.assign(x, { name: name.value.trim() || text.slice(0, 40), text, size: enc.encode(text).length });
     await saveMeta(x); if (!m) items.push(x);
     closeSheet(); closeViewer(); render();
-  }, 'gold'));
+  }, 'primary'));
 }
 async function remove(list) {
-  if (!confirm(`${list.length} ta jinis chirokaler moto delete hobe. Nishchit?`)) return;
+  if (!await dialog('Delete from vault?', { text: `${list.length} ${list.length === 1 ? 'item' : 'items'} will be permanently deleted.`, ok: 'Delete', danger: true })) return;
   for (const m of list) {
     await dbDel('items', m.id);
     for (let i = 0; i < (m.chunks || 0); i++) await dbDel('chunks', `${m.id}:${i}`);
@@ -231,19 +277,22 @@ function saveAs(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 const download = list => guard(async () => {
-  for (const m of list) { const f = await asFile(m); saveAs(f, f.name); }
-  toast('Download folder e unlock kora copy gelo');
+  for (const m of list) { const f = await asFile(m); native ? await sendNative(f, f.name, false) : saveAs(f, f.name); }
+  toast('Saved to Downloads (not encrypted)');
 });
 const share = list => guard(async () => {
   const single = list.length === 1 && list[0];
+  if (native) {
+    picking = Date.now();
+    if (single && !single.chunks) return native.shareText(single.text);
+    if (!single) return toast('Share one file at a time');
+    return sendNative(await asFile(single), single.name, true);
+  }
   let data;
-  if (single && single.type === 'link') data = { title: single.name, url: single.text };
-  else if (single && single.type === 'note') data = { title: single.name, text: single.text };
+  if (single && !single.chunks) data = { title: single.name, text: single.text };
   else { const files = []; for (const m of list) files.push(await asFile(m)); data = { files }; }
-  if (!navigator.share || (data.files && !navigator.canShare?.(data))) return toast('Ei file share support nei. Download kore share korun.');
-  const go = () => { picking = Date.now(); navigator.share(data).then(closeSheet).catch(e => { if (e.name !== 'AbortError') toast('Share holo na'); }); };
-  // big files take long to unlock, and the browser then needs a fresh tap
-  sheet('Share korar jonyo ready', btn('↗ Ekhon share koro', go, 'gold'));
+  if (!navigator.share || (data.files && !navigator.canShare?.(data))) return toast('Sharing is not supported here. Download the file instead.');
+  sheet('Ready to share', btn('Share now', () => navigator.share(data).then(closeSheet).catch(() => {}), 'primary'));
 });
 
 /* ---------- viewer / player ---------- */
@@ -258,8 +307,8 @@ const view = m => guard(async () => {
   $('vName').textContent = m.name; $('viewer').hidden = false;
   const body = $('vBody'), tools = [];
   if (m.type === 'note') body.append(el('pre', { textContent: m.text }));
-  else if (m.type === 'link') body.append(el('p', { textContent: m.text }), btn('🌐 Link kholo', () => window.open(m.text, '_blank', 'noopener,noreferrer'), 'gold'));
-  if (m.type === 'note' || m.type === 'link') tools.push(btn('📋 Copy', () => navigator.clipboard.writeText(m.text).then(() => toast('Copy holo'))), btn('✏️ Edit', () => textForm(m.type, m)));
+  else if (m.type === 'link') body.append(el('p', { textContent: m.text }), btn('Open link', () => native ? native.open(m.text) : window.open(m.text, '_blank', 'noopener,noreferrer'), 'primary'));
+  if (m.type === 'note' || m.type === 'link') tools.push(btn('Copy', () => copyText(m.text)), btn('Edit', () => textForm(m.type, m)));
   if (m.chunks) {
     const textual = /^text\/|json$/.test(m.mime) && m.mime !== 'text/html' && m.size < 1e6;
     const pdf = m.mime === 'application/pdf';
@@ -273,26 +322,26 @@ const view = m => guard(async () => {
           let deg = 0, z = 1;
           const apply = () => img.style.transform = `rotate(${deg}deg) scale(${z})`;
           body.append(img);
-          tools.push(btn('⟳ Ghorao', () => { deg += 90; apply(); }), btn('🔍 Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
-        } else if (pdf) body.append(el('iframe', { src: currentURL }), el('small', { textContent: 'PDF na dekha gele Download korun.' }));
+          tools.push(btn('Rotate', () => { deg += 90; apply(); }), btn('Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
+        } else if (pdf) body.append(el('iframe', { src: currentURL }), el('small', { textContent: 'If the PDF does not show, download it.' }));
         else {
           const p = el(m.type, { src: currentURL, controls: true, autoplay: true, playsInline: true });
-          p.onerror = () => toast('Ei format phone e play hoy na. Download korun.');
+          p.onerror = () => toast('This format cannot be played. Download it instead.');
           body.append(p);
-          tools.push(btn('⏪ 10s', () => p.currentTime -= 10), btn('10s ⏩', () => p.currentTime += 10));
+          tools.push(btn('-10s', () => p.currentTime -= 10), btn('+10s', () => p.currentTime += 10));
           const sp = btn('1x', () => { const s = [1, 1.25, 1.5, 2, .5]; p.playbackRate = s[(s.indexOf(p.playbackRate) + 1) % s.length]; sp.textContent = p.playbackRate + 'x'; });
-          const loop = btn('🔁 Off', () => { p.loop = !p.loop; loop.textContent = p.loop ? '🔁 On' : '🔁 Off'; });
+          const loop = btn('Loop off', () => { p.loop = !p.loop; loop.textContent = p.loop ? 'Loop on' : 'Loop off'; });
           tools.push(sp, loop);
-          if (m.type === 'video' && document.pictureInPictureEnabled) tools.push(btn('⧉ PiP', () => p.requestPictureInPicture().catch(() => toast('PiP holo na'))));
+          if (m.type === 'video' && document.pictureInPictureEnabled) tools.push(btn('PiP', () => p.requestPictureInPicture().catch(() => toast('Picture-in-picture failed'))));
         }
       }
-    } else body.append(el('h1', { textContent: ICON[m.type] }), el('p', { textContent: `${fmt(m.size)} — preview nei. Download kore khulun.` }));
+    } else body.append(icon(m.type), el('p', { textContent: `${fmt(m.size)}. No preview. Download to open.` }));
   }
   tools.push(
-    btn('⬇ Download', () => download([m]), 'gold'),
-    btn('↗ Share', () => share([m])),
-    btn('🏷 Rename', async () => { const n = prompt('Notun naam', m.name); if (n?.trim()) { m.name = n.trim(); await saveMeta(m); $('vName').textContent = m.name; render(); } }),
-    btn('🗑 Delete', () => remove([m])));
+    btn('Download', () => download([m]), 'primary'),
+    btn('Share', () => share([m])),
+    btn('Rename', async () => { const n = await dialog('Rename', { input: 'text', value: m.name, ok: 'Save' }); if (n?.trim()) { m.name = n.trim(); await saveMeta(m); $('vName').textContent = m.name; render(); } }),
+    btn('Delete', () => remove([m]), 'danger'));
   $('vTools').replaceChildren(...tools);
 });
 function step(d) {
@@ -312,18 +361,20 @@ function render() {
   const list = visible();
   $('list').replaceChildren(...list.map(m => {
     const th = el('div', { className: 'th' });
-    th.append(m.thumb ? el('img', { src: m.thumb, alt: '' }) : ICON[m.type]);
+    th.append(m.thumb ? el('img', { src: m.thumb, alt: '' }) : icon(m.type));
     const tap = () => { if (!selecting) return view(m); selected.has(m) ? selected.delete(m) : selected.add(m); render(); };
     const info = el('div', { className: 'info', onclick: tap }, el('b', { textContent: m.name }), el('small', { textContent: `${fmt(m.size)} · ${new Date(m.date).toLocaleDateString('en-IN')}` }));
     th.onclick = tap;
     return el('li', { className: selected.has(m) ? 'sel' : '' }, th, info,
-      btn(m.fav ? '★' : '☆', async () => { m.fav = !m.fav; await saveMeta(m); render(); }),
-      btn('⬇', () => download([m])), btn('↗', () => share([m])));
+      el('button', { className: 'plain' + (m.fav ? ' fav' : ''), ariaLabel: 'Favorite', onclick: async () => { m.fav = !m.fav; await saveMeta(m); render(); } }, icon('star')),
+      el('button', { className: 'plain', ariaLabel: 'More', onclick: () => sheet(m.name,
+        btn('Download', () => { closeSheet(); download([m]); }), btn('Share', () => { closeSheet(); share([m]); }),
+        btn('Delete', () => { closeSheet(); remove([m]); }, 'danger')) }, icon('more')));
   }));
-  if (!list.length) $('list').append(el('li', { className: 'empty', textContent: 'Ekhane kichu nei. ＋ chepe add korun.' }));
+  if (!list.length) $('list').append(el('li', { className: 'empty', textContent: 'Nothing here yet. Tap + to add.' }));
   const total = items.reduce((a, m) => a + m.size, 0);
-  $('stats').textContent = `${items.length} ta jinis · ${fmt(total)}`;
-  navigator.storage?.estimate?.().then(e => { $('meter').style.width = Math.max(1, e.usage / e.quota * 100) + '%'; $('space').textContent = `${fmt(Math.max(0, e.quota - e.usage))} jayga khali (browser limit)`; });
+  $('stats').textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${fmt(total)}`;
+  navigator.storage?.estimate?.().then(e => { $('meter').style.width = Math.max(1, e.usage / e.quota * 100) + '%'; $('space').textContent = `${fmt(Math.max(0, e.quota - e.usage))} available`; });
   $('selBar').hidden = !selecting; $('selCount').textContent = `${selected.size} selected `;
   $('selectBtn').textContent = selecting ? 'Cancel' : 'Select';
 }
@@ -338,7 +389,7 @@ const backup = () => guard(async () => {
   const parts = ['SNDK1', u32(head.length), head];
   let n = 0;
   for (const m of items) {
-    progress('Backup toiri hocche…', n++ / items.length);
+    progress('Creating backup', n++ / items.length);
     const box = await dbGet('items', m.id), id = enc.encode(m.id);
     parts.push(u32(id.length), id, u32(box.length), new Blob([box]));
     for (let i = 0; i < (m.chunks || 0); i++) {
@@ -346,22 +397,24 @@ const backup = () => guard(async () => {
       parts.push(u32(ch.length), new Blob([ch]));
     }
   }
-  saveAs(new Blob(parts), `sinduk-backup-${new Date().toISOString().slice(0, 10)}.sinduk`);
-  toast('Encrypted backup Download folder e gelo');
+  const name = `sinduk-backup-${Date.now()}.sinduk`;
+  native ? await sendNative(new Blob(parts), name, false) : saveAs(new Blob(parts), name);
+  toast('Encrypted backup saved to Downloads');
 });
 const restore = file => guard(async () => {
   let pos = 0;
-  const take = async n => { if (pos + n > file.size) throw new Error('Backup file ta bhanga'); const b = new Uint8Array(await file.slice(pos, pos + n).arrayBuffer()); pos += n; return b; };
+  const take = async n => { if (pos + n > file.size) throw new Error('The backup file is damaged'); const b = new Uint8Array(await file.slice(pos, pos + n).arrayBuffer()); pos += n; return b; };
   const block = async () => take(new DataView((await take(4)).buffer).getUint32(0));
-  if (dec.decode(await take(5)) !== 'SNDK1') throw new Error('Eta Sinduk backup file noy');
+  if (dec.decode(await take(5)) !== 'SNDK1') throw new Error('This is not a Sinduk backup');
   const h = JSON.parse(dec.decode(await block()));
-  const p = prompt('Ei backup er PIN din');
+  done();
+  const p = await dialog('Backup PIN', { input: 'password', ok: 'Restore' });
   if (!p) return;
   let old;
   try { old = await importMaster(await unwrap(p, { salt: unb64(h.salt), iter: h.iter, wrapped: unb64(h.wrapped) })); }
-  catch { throw new Error('Backup er PIN bhul'); }
+  catch { throw new Error('Wrong backup PIN'); }
   for (let n = 0; n < h.count; n++) {
-    progress('Restore hocche…', n / h.count);
+    progress('Restoring', n / h.count);
     const oid = dec.decode(await block());
     const m = JSON.parse(dec.decode(await open_(old, await block(), 'meta:' + oid)));
     m.id = crypto.randomUUID();
@@ -371,16 +424,15 @@ const restore = file => guard(async () => {
     }
     await saveMeta(m); items.push(m);
   }
-  render(); toast(`${h.count} ta jinis restore holo`);
+  render(); toast(`Restored ${h.count} items`);
 });
 
 /* ---------- menus / tools ---------- */
 function addMenu() {
   const pick = accept => () => { closeSheet(); $('pick').accept = accept; picking = Date.now(); $('pick').click(); };
-  sheet('Vault e add korun',
-    btn('🖼 Photo', pick('image/*')), btn('🎬 Video', pick('video/*')), btn('🎵 Audio', pick('audio/*')),
-    btn('📄 File / 📦 App (APK)', pick('')),
-    btn('🔗 Link', () => textForm('link')), btn('📝 Gopon note', () => textForm('note')));
+  sheet('Add to vault',
+    btn('Photos', pick('image/*')), btn('Videos', pick('video/*')), btn('Audio', pick('audio/*')),
+    btn('Files and APKs', pick('')), btn('Link', () => textForm('link')), btn('Private note', () => textForm('note')));
 }
 function passwordTool() {
   const out = el('input', { readOnly: true });
@@ -391,54 +443,57 @@ function passwordTool() {
     out.value = s;
   };
   make();
-  sheet('Password generator', out, btn('Notun', make), btn('📋 Copy', () => navigator.clipboard.writeText(out.value).then(() => toast('Copy holo')), 'gold'));
+  sheet('Password generator', out, btn('Generate new', make), btn('Copy', () => copyText(out.value), 'primary'));
 }
 const lockAfter = () => +(localStorage.getItem('sk-lock') ?? 30);
 function settings() {
-  const sel = el('select', {}, ...[[0, 'Sathe sathe'], [30, '30 second'], [120, '2 minute'], [600, '10 minute']].map(([v, t]) => new Option(t, v)));
+  const sel = el('select', {}, ...[[0, 'Immediately'], [30, '30 seconds'], [120, '2 minutes'], [600, '10 minutes']].map(([v, t]) => new Option(t, v)));
   sel.value = lockAfter(); sel.onchange = () => localStorage.setItem('sk-lock', sel.value);
-  sheet('Settings & Tools',
-    el('small', { textContent: 'App theke beriye gele auto-lock:' }), sel,
-    btn('🔑 PIN bodlao', changePin), btn('💾 Encrypted backup', () => { closeSheet(); backup(); }),
-    btn('♻️ Backup theke restore', () => { closeSheet(); picking = Date.now(); $('restorePick').click(); }),
-    btn('🎲 Password generator', passwordTool),
-    installEvt && btn('📲 Phone e install koro', () => { installEvt.prompt(); installEvt = null; closeSheet(); }),
-    btn('🔄 Update check', checkUpdate),
+  const secure = native && btn('', () => { native.setSecure(!native.secure()); setTimeout(label, 100); });
+  const label = () => secure && (secure.textContent = 'Block screenshots: ' + (native.secure() ? 'On' : 'Off'));
+  label();
+  sheet('Settings',
+    el('small', { textContent: 'Auto-lock after leaving the app' }), sel,
+    btn('Change PIN', changePin), btn('Create encrypted backup', () => { closeSheet(); backup(); }),
+    btn('Restore from backup', () => { closeSheet(); picking = Date.now(); $('restorePick').click(); }),
+    btn('Password generator', passwordTool), secure,
+    native && btn('Check for updates', checkUpdate),
     el('small', { textContent: 'Version ' + VERSION }));
 }
-function changePin() {
+async function changePin() {
   closeSheet();
-  const back = () => { $('lock').hidden = true; $('app').hidden = false; };
-  const old = prompt('Ekhonkar PIN din');
+  const old = await dialog('Current PIN', { input: 'password', ok: 'Next' });
   if (!old) return;
   guard(async () => {
     let raw;
-    try { raw = await unwrap(old, await dbGet('config', 'main')); } catch { return toast('Bhul PIN'); }
-    pinScreen('new', 'Notun PIN din', async p => {
+    try { raw = await unwrap(old, await dbGet('config', 'main')); } catch { return toast('Wrong PIN'); }
+    pinScreen('new', 'Enter a new PIN', async p => {
       await dbPut('config', 'main', await makeConfig(p, raw)); raw.fill(0);
-      back(); toast('PIN bodle gelo');
+      $('lock').hidden = true; $('app').hidden = false; toast('PIN changed');
     });
   });
 }
 
-/* ---------- in-app update ---------- */
-let reg = null, installEvt = null, updating = false;
+/* ---------- updates ---------- */
 async function checkUpdate() {
   try {
-    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version;
-    await reg?.update();
-    if (v !== VERSION) { $('updateBar').hidden = false; closeSheet(); toast('Notun version ' + v); }
-    else toast('App up to date ✅');
-  } catch { toast('Internet nei, pore check korun'); }
+    const r = await (await fetch('https://api.github.com/repos/streetzone/sinduk/releases/latest', { cache: 'no-store' })).json();
+    const apk = r.assets[0].browser_download_url;
+    if (r.tag_name === 'v' + VERSION) return toast('You have the latest version');
+    closeSheet();
+    if (await dialog('Update available', { text: r.tag_name, ok: 'Download' })) native.open(apk);
+  } catch { toast('Could not check for updates'); }
 }
-function applyUpdate() {
-  if (busy) return toast('Ager kaj ta shesh hok');
-  updating = true;
-  if (reg?.waiting) reg.waiting.postMessage('skip'); else location.reload();
-}
+window.goBack = () => {
+  if (answer) answer(null);
+  else if (!$('sheet').hidden) closeSheet();
+  else if (!$('viewer').hidden) closeViewer();
+  else return false;
+  return true;
+};
 
 /* ---------- events ---------- */
-$('pad').append(...['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map(k => btn(k, () => press(k), k === 'OK' ? 'gold' : '')));
+$('pad').append(...['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map(k => btn(k, () => press(k), k === 'OK' ? 'primary' : '')));
 addEventListener('keydown', e => { if (!$('lock').hidden) { if (/^\d$/.test(e.key)) press(e.key); if (e.key === 'Backspace') press('⌫'); if (e.key === 'Enter') { e.preventDefault(); press('OK'); } } });
 $('lockBtn').onclick = lock;
 $('settingsBtn').onclick = settings;
@@ -450,12 +505,11 @@ $('selBar').onclick = e => {
   if (!a || !list.length) return;
   if (a === 'download') download(list); else if (a === 'share') share(list); else remove(list);
 };
-$('pick').onchange = e => { const f = [...e.target.files]; e.target.value = ''; picking = 0; if (master && f.length) addFiles(f); else if (f.length) toast('Vault lock hoye giyechilo, abar add korun'); };
+$('pick').onchange = e => { const f = [...e.target.files]; e.target.value = ''; picking = 0; if (master && f.length) addFiles(f); else if (f.length) toast('The vault was locked. Please add the files again.'); };
 $('restorePick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; picking = 0; if (master && f) restore(f); };
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 $('vClose').onclick = closeViewer;
 $('vPrev').onclick = () => step(-1); $('vNext').onclick = () => step(1);
-$('updateNow').onclick = applyUpdate;
 let hiddenAt = 0, hideTimer;
 document.addEventListener('visibilitychange', () => {
   clearTimeout(hideTimer);
@@ -472,18 +526,9 @@ document.addEventListener('visibilitychange', () => {
     $('cover').hidden = true;
   }
 });
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 
 (async () => {
   db = await openDB();
-  (await dbGet('config', 'main')) ? pinScreen('unlock', 'PIN din') : setup();
-  if ('serviceWorker' in navigator) {
-    reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) location.reload(); });
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) $('updateBar').hidden = false; });
-    });
-    if (reg.waiting) $('updateBar').hidden = false;
-  }
-})().catch(e => { $('pinMsg').textContent = 'Ei browser e vault chalu holo na. Chrome e https link theke khulun.'; console.error(e); });
+  (await dbGet('config', 'main')) ? pinScreen('unlock', 'Enter your PIN') : setup();
+  if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+})().catch(e => { $('pinMsg').textContent = 'The vault could not start.'; console.error(e); });

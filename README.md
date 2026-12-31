@@ -1,5 +1,3 @@
 # Sinduk Vault
-Upload all files to a GitHub repo, then Settings > Pages > Deploy from branch > main / root.
-Open https://streetzone.github.io/sinduk/ in Chrome and choose "Install app".
-
-Release an update: change the version in app.js, sw.js and version.json to the same new number, then upload.
+Android app (GitHub Actions builds the APK and publishes a release on each push).
+The web files are bundled into the APK and also served by GitHub Pages.
