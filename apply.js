@@ -1,6 +1,6 @@
 const fs = require("fs");
 
-// 1. Copy pro-style.css & pro-features.js (already in same folder when extracted)
+// 1. Link pro-style.css & pro-features.js in index.html
 if (fs.existsSync("index.html")) {
   let html = fs.readFileSync("index.html", "utf8");
   if (!html.includes("pro-style.css")) {
@@ -10,10 +10,26 @@ if (fs.existsSync("index.html")) {
     html = html.replace("</body>", '  <script src="pro-features.js"></script>\n</body>');
   }
   fs.writeFileSync("index.html", html);
-  console.log("✅ index.html linked with pro-style.css & pro-features.js");
+  console.log("✅ index.html linked");
 }
 
-// 2. Fix AndroidManifest.xml (REQUEST_INSTALL_PACKAGES)
+// 2. Ensure GitHub Actions apk.yml copies pro-features.js & pro-style.css into APK assets
+const ymlPath = ".github/workflows/apk.yml";
+if (fs.existsSync(ymlPath)) {
+  let y = fs.readFileSync(ymlPath, "utf8");
+  if (y.includes("cp index.html app.js style.css icon.svg") && !y.includes("pro-features.js")) {
+    y = y.replace(
+      "cp index.html app.js style.css icon.svg",
+      "cp index.html app.js style.css icon.svg pro-features.js pro-style.css"
+    );
+    fs.writeFileSync(ymlPath, y);
+    console.log("✅ apk.yml updated to bundle pro assets");
+  } else {
+    console.log("ℹ️ apk.yml already includes pro assets");
+  }
+}
+
+// 3. Ensure AndroidManifest.xml has REQUEST_INSTALL_PACKAGES
 const manifestPath = "android/app/src/main/AndroidManifest.xml";
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, "utf8");
@@ -27,7 +43,7 @@ if (fs.existsSync(manifestPath)) {
   }
 }
 
-// 3. Fix MainActivity.java (Back button + In-App APK Downloader & Installer)
+// 4. Patch MainActivity.java (Back button + In-App Updater)
 const javaPath = "android/app/src/main/java/io/github/streetzone/sinduk/MainActivity.java";
 if (fs.existsSync(javaPath)) {
   let java = fs.readFileSync(javaPath, "utf8");
@@ -96,63 +112,53 @@ if (fs.existsSync(javaPath)) {
   fs.writeFileSync(javaPath, java);
 }
 
-// 4. Patch app.js (goBack + In-App Updater UI)
+// 5. Patch app.js (Direct players, Back hook, Settings Pro row, In-App Updater UI)
 if (fs.existsSync("app.js")) {
   let js = fs.readFileSync("app.js", "utf8");
-  const oldJs = /window\.goBack\s*=\s*\(\)\s*=>\s*\{[\s\S]*?return true;\s*\};/;
-  if (oldJs.test(js)) {
+
+  // 5a. Clean up any old extra player buttons
+  js = js.replace(/tools\.push\(btn\('Gallery Pro',[^)]+\),\s*btn\('Rotate'/g, "tools.push(btn('Rotate'");
+  js = js.replace(/if\s*\(m\.type\s*===\s*'video'\)\s*tools\.push\(btn\('MX Player'[\s\S]*?\)\);\s*/g, "");
+
+  // 5b. Back button handles Pro overlays first
+  if (js.includes("window.goBack = () => {") && !js.includes("window.__closeProOverlay")) {
     js = js.replace(
-      oldJs,
-      `window.goBack = () => {
-  if (typeof answer !== "undefined" && answer) answer(null);
-  else if (!$("sheet").hidden) closeSheet();
-  else if (!$("viewer").hidden) closeViewer();
-  else if (typeof selecting !== "undefined" && selecting) { selecting = false; selected.clear(); render(); }
-  else if ($("search") && $("search").value) { $("search").value = ""; render(); }
-  else if (typeof tab !== "undefined" && tab !== null) openTab(null);
-  else return false;
-  return true;
-};`
+      "window.goBack = () => {",
+      "window.goBack = () => {\n  if (window.__closeProOverlay && window.__closeProOverlay()) return true;"
     );
-    console.log("✅ app.js goBack fixed");
   }
-  const oldUpdate = /async function checkUpdate\(\) \{[\s\S]*?\n\}/;
-  if (oldUpdate.test(js) && !js.includes("downloadUpdate(")) {
+
+  // 5c. Direct Gallery Pro Photo Viewer
+  const photoAnchor = "if (m.type === 'photo') {";
+  if (js.includes(photoAnchor) && !js.includes("SindukPro.openPhotoViewer(currentURL, m.name")) {
     js = js.replace(
-      oldUpdate,
-      `async function checkUpdate() {
-  try {
-    const r = await (await fetch("https://api.github.com/repos/streetzone/sinduk/releases/latest", { cache: "no-store" })).json();
-    const apk = r.assets[0].browser_download_url;
-    if (r.tag_name === "v" + VERSION) return toast("You have the latest version");
-    closeSheet();
-    if (await dialog("Update available", { text: r.tag_name, ok: "Download" })) {
-      if (native && window.Native && window.Native.downloadUpdate) {
-        const bar = el("div", { style: "width:100%;height:10px;background:#333;border-radius:5px;overflow:hidden;margin:12px 0;" });
-        const fill = el("div", { style: "width:0%;height:100%;background:#4caf50;transition:width .2s;" });
-        bar.append(fill);
-        const txt = el("small", { textContent: "Downloading... 0%" });
-        const instBtn = btn("Install Update", () => window.Native.installUpdate(), "primary");
-        instBtn.style.display = "none";
-        instBtn.style.marginTop = "10px";
-        sheet("Updating " + r.tag_name, bar, txt, instBtn);
-        window.onUpdateProgress = (pct, done) => {
-          if (pct < 0) { txt.textContent = "Download failed. Please try again."; return; }
-          fill.style.width = pct + "%";
-          txt.textContent = done ? "Download complete! Ready to install." : "Downloading... " + pct + "%";
-          if (done) instBtn.style.display = "block";
-        };
-        window.Native.downloadUpdate(apk);
-      } else {
-        native.open(apk);
-      }
-    }
-  } catch { toast("Could not check for updates"); }
-}`
+      photoAnchor,
+      `${photoAnchor}\n          if (window.SindukPro && SindukPro.openPhotoViewer) { const _u = currentURL, _n = m.name; closeViewer(); SindukPro.openPhotoViewer(_u, _n, { onDownload: () => download(m), onShare: () => share([m]) }); return; }`
     );
-    console.log("✅ app.js in-app updater UI added");
+    console.log("✅ Photos set to open directly in Gallery Pro Viewer");
   }
+
+  // 5d. Direct MX Player-style Video Viewer
+  const videoAnchor = "const p = el(m.type, { src: currentURL, controls: true, autoplay: true, playsInline: true });";
+  if (js.includes(videoAnchor) && !js.includes("SindukPro.openVideoPlayer(currentURL, m.name")) {
+    js = js.replace(
+      videoAnchor,
+      `if (m.type === 'video' && window.SindukPro && SindukPro.openVideoPlayer) { const _u = currentURL, _n = m.name; closeViewer(); SindukPro.openVideoPlayer(_u, _n, { onDownload: () => download(m), onShare: () => share([m]) }); return; }\n          ${videoAnchor}`
+    );
+    console.log("✅ Videos set to open directly in MX Player-style Viewer");
+  }
+
+  // 5e. Pro Features & Themes inside Settings
+  const settingsAnchor = "row('dice', 'Password generator', passwordTool), secure,";
+  if (js.includes(settingsAnchor) && !js.includes("Pro features & Themes")) {
+    js = js.replace(
+      settingsAnchor,
+      `${settingsAnchor}\n    row('shield', 'Pro features & Themes', () => { closeSheet(); window.SindukPro && SindukPro.openProHub(); }),`
+    );
+    console.log("✅ Pro features & Themes added to Settings");
+  }
+
   fs.writeFileSync("app.js", js);
 }
 
-console.log("🎉 All Sinduk Pro upgrades applied!");
+console.log("🎉 Sinduk Pro v2 upgrade applied cleanly!");

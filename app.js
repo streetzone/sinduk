@@ -330,14 +330,14 @@ const view = m => guard(async () => {
           tools.push(btn('Gallery Pro', () => window.SindukPro && SindukPro.openPhotoViewer(currentURL, m.name), 'primary'), btn('Rotate', () => { deg += 90; apply(); }), btn('Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
         } else if (pdf) body.append(el('iframe', { src: currentURL }), el('small', { textContent: 'If the PDF does not show, download it.' }));
         else {
+          if (m.type === 'video' && window.SindukPro && SindukPro.openVideoPlayer) { const _u = currentURL, _n = m.name; closeViewer(); SindukPro.openVideoPlayer(_u, _n, { onDownload: () => download(m), onShare: () => share([m]) }); return; }
           const p = el(m.type, { src: currentURL, controls: true, autoplay: true, playsInline: true });
           p.onerror = () => toast('This format cannot be played. Download it instead.');
           body.append(p);
           tools.push(btn('-10s', () => p.currentTime -= 10), btn('+10s', () => p.currentTime += 10));
           const sp = btn('1x', () => { const s = [1, 1.25, 1.5, 2, .5]; p.playbackRate = s[(s.indexOf(p.playbackRate) + 1) % s.length]; sp.textContent = p.playbackRate + 'x'; });
           const loop = btn('Loop off', () => { p.loop = !p.loop; loop.textContent = p.loop ? 'Loop on' : 'Loop off'; });
-          if (m.type === 'video') tools.push(btn('MX Player', () => { p.pause(); window.SindukPro && SindukPro.openVideoPlayer(currentURL, m.name); }, 'primary'));
-        tools.push(sp, loop);
+          tools.push(sp, loop);
           if (m.type === 'video' && document.pictureInPictureEnabled) tools.push(btn('PiP', () => p.requestPictureInPicture().catch(() => toast('Picture-in-picture failed'))));
         }
       }
@@ -478,6 +478,7 @@ function settings() {
     row('key', 'Change PIN', changePin), row('backup', 'Create encrypted backup', () => { closeSheet(); backup(); }),
     row('restore', 'Restore from backup', () => { closeSheet(); picking = Date.now(); $('restorePick').click(); }),
     row('dice', 'Password generator', passwordTool), secure,
+    row('shield', 'Pro features & Themes', () => { closeSheet(); window.SindukPro && SindukPro.openProHub(); }),
     native && row('refresh', 'Check for updates', checkUpdate),
     el('small', { textContent: 'Version ' + VERSION }));
 }
@@ -526,6 +527,7 @@ async function checkUpdate() {
   } catch { toast("Could not check for updates"); }
 }
 window.goBack = () => {
+  if (window.__closeProOverlay && window.__closeProOverlay()) return true;
   if (typeof answer !== "undefined" && answer) answer(null);
   else if (!$("sheet").hidden) closeSheet();
   else if (!$("viewer").hidden) closeViewer();
