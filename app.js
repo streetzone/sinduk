@@ -327,7 +327,7 @@ const view = m => guard(async () => {
           let deg = 0, z = 1;
           const apply = () => img.style.transform = `rotate(${deg}deg) scale(${z})`;
           body.append(img);
-          tools.push(btn('Rotate', () => { deg += 90; apply(); }), btn('Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
+          tools.push(btn('Gallery Pro', () => window.SindukPro && SindukPro.openPhotoViewer(currentURL, m.name), 'primary'), btn('Rotate', () => { deg += 90; apply(); }), btn('Zoom', () => { z = z >= 3 ? 1 : z + .5; apply(); }));
         } else if (pdf) body.append(el('iframe', { src: currentURL }), el('small', { textContent: 'If the PDF does not show, download it.' }));
         else {
           const p = el(m.type, { src: currentURL, controls: true, autoplay: true, playsInline: true });
@@ -336,7 +336,8 @@ const view = m => guard(async () => {
           tools.push(btn('-10s', () => p.currentTime -= 10), btn('+10s', () => p.currentTime += 10));
           const sp = btn('1x', () => { const s = [1, 1.25, 1.5, 2, .5]; p.playbackRate = s[(s.indexOf(p.playbackRate) + 1) % s.length]; sp.textContent = p.playbackRate + 'x'; });
           const loop = btn('Loop off', () => { p.loop = !p.loop; loop.textContent = p.loop ? 'Loop on' : 'Loop off'; });
-          tools.push(sp, loop);
+          if (m.type === 'video') tools.push(btn('MX Player', () => { p.pause(); window.SindukPro && SindukPro.openVideoPlayer(currentURL, m.name); }, 'primary'));
+        tools.push(sp, loop);
           if (m.type === 'video' && document.pictureInPictureEnabled) tools.push(btn('PiP', () => p.requestPictureInPicture().catch(() => toast('Picture-in-picture failed'))));
         }
       }
