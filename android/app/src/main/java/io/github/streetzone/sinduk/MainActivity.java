@@ -116,8 +116,8 @@ public class MainActivity extends Activity {
 
   @Override public void onBackPressed() {
     if (fullView != null) { exitFull(); return; }
-    web.evaluateJavascript("window.goBack && goBack()", handled -> {
-      if (!"true".equals(handled)) moveTaskToBack(true);
+    web.evaluateJavascript("(function(){try{return window.goBack?window.goBack():false;}catch(e){return false;}})()", handled -> {
+        if (!"true".equals(handled)) moveTaskToBack(true);
     });
   }
 

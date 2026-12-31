@@ -505,10 +505,12 @@ async function checkUpdate() {
   } catch { toast('Could not check for updates'); }
 }
 window.goBack = () => {
-  if (answer) answer(null);
-  else if (!$('sheet').hidden) closeSheet();
-  else if (!$('viewer').hidden) closeViewer();
-  else if (tab !== null || $('search').value) openTab(null);
+  if (typeof answer !== "undefined" && answer) answer(null);
+  else if (!$("sheet").hidden) closeSheet();
+  else if (!$("viewer").hidden) closeViewer();
+  else if (typeof selecting !== "undefined" && selecting) { selecting = false; selected.clear(); render(); }
+  else if ($("search") && $("search").value) { $("search").value = ""; render(); }
+  else if (typeof tab !== "undefined" && tab !== null) openTab(null);
   else return false;
   return true;
 };
