@@ -271,7 +271,54 @@ public class MainActivity extends Activity {
         return true;
       } catch (Exception e) { return false; }
     }
-    @JavascriptInterface public void shareText(String text) {
+    
+        @JavascriptInterface public void downloadUpdate(String urlStr) {
+            new Thread(() -> {
+                try {
+                    java.io.File dir = new java.io.File(getCacheDir(), "share");
+                    dir.mkdirs();
+                    java.io.File apk = new java.io.File(dir, "update.apk");
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.connect();
+                    int total = conn.getContentLength();
+                    java.io.InputStream in = conn.getInputStream();
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(apk);
+                    byte[] buf = new byte[8192];
+                    int len; long downloaded = 0; int lastPct = -1;
+                    while ((len = in.read(buf)) != -1) {
+                        out.write(buf, 0, len);
+                        downloaded += len;
+                        if (total > 0) {
+                            int pct = (int) (downloaded * 100 / total);
+                            if (pct != lastPct) {
+                                lastPct = pct;
+                                final int fp = pct;
+                                runOnUiThread(() -> web.evaluateJavascript("window.onUpdateProgress && window.onUpdateProgress(" + fp + ")", null));
+                            }
+                        }
+                    }
+                    out.flush(); out.close(); in.close();
+                    runOnUiThread(() -> web.evaluateJavascript("window.onUpdateProgress && window.onUpdateProgress(100, true)", null));
+                } catch (Exception e) {
+                    runOnUiThread(() -> web.evaluateJavascript("window.onUpdateProgress && window.onUpdateProgress(-1)", null));
+                }
+            }).start();
+        }
+        @JavascriptInterface public void installUpdate() {
+            runOnUiThread(() -> {
+                try {
+                    java.io.File apk = new java.io.File(new java.io.File(getCacheDir(), "share"), "update.apk");
+                    if (!apk.exists()) return;
+                    Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", apk);
+                    Intent i = new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(u, "application/vnd.android.package-archive");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception e) {}
+            });
+        }
+        @JavascriptInterface public void shareText(String text) {
       Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
       runOnUiThread(() -> startActivity(Intent.createChooser(i, "Share")));
     }

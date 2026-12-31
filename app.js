@@ -497,12 +497,32 @@ async function changePin() {
 /* ---------- updates ---------- */
 async function checkUpdate() {
   try {
-    const r = await (await fetch('https://api.github.com/repos/streetzone/sinduk/releases/latest', { cache: 'no-store' })).json();
+    const r = await (await fetch("https://api.github.com/repos/streetzone/sinduk/releases/latest", { cache: "no-store" })).json();
     const apk = r.assets[0].browser_download_url;
-    if (r.tag_name === 'v' + VERSION) return toast('You have the latest version');
+    if (r.tag_name === "v" + VERSION) return toast("You have the latest version");
     closeSheet();
-    if (await dialog('Update available', { text: r.tag_name, ok: 'Download' })) native.open(apk);
-  } catch { toast('Could not check for updates'); }
+    if (await dialog("Update available", { text: r.tag_name, ok: "Download" })) {
+      if (native && window.Native && window.Native.downloadUpdate) {
+        const bar = el("div", { style: "width:100%;height:10px;background:#333;border-radius:5px;overflow:hidden;margin:12px 0;" });
+        const fill = el("div", { style: "width:0%;height:100%;background:#4caf50;transition:width .2s;" });
+        bar.append(fill);
+        const txt = el("small", { textContent: "Downloading... 0%" });
+        const instBtn = btn("Install Update", () => window.Native.installUpdate(), "primary");
+        instBtn.style.display = "none";
+        instBtn.style.marginTop = "10px";
+        sheet("Updating " + r.tag_name, bar, txt, instBtn);
+        window.onUpdateProgress = (pct, done) => {
+          if (pct < 0) { txt.textContent = "Download failed. Please try again."; return; }
+          fill.style.width = pct + "%";
+          txt.textContent = done ? "Download complete! Ready to install." : "Downloading... " + pct + "%";
+          if (done) instBtn.style.display = "block";
+        };
+        window.Native.downloadUpdate(apk);
+      } else {
+        native.open(apk);
+      }
+    }
+  } catch { toast("Could not check for updates"); }
 }
 window.goBack = () => {
   if (typeof answer !== "undefined" && answer) answer(null);
