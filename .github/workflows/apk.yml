@@ -20,10 +20,10 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASS }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > android/app/sinduk.jks
-          mkdir -p android/app/src/main/assets && cp index.html app.js style.css icon.svg pro-features.js pro-style.css pro-features.js pro-style.css android/app/src/main/assets/
+          mkdir -p android/app/src/main/assets && cp index.html app.js style.css icon.svg pro-features.js pro-style.css android/app/src/main/assets/
           gradle -p android assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk Sinduk-Vault.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v2.0.${{ github.run_number }}" Sinduk-Vault.apk --title "Sinduk Vault 2.0.${{ github.run_number }}" --notes "Android APK"
+        run: gh release create "v3.0.${{ github.run_number }}" Sinduk-Vault.apk --title "Sinduk Vault 3.0.${{ github.run_number }}" --notes "Android APK"

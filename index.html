@@ -3,47 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#111315">
+<meta name="theme-color" content="#0a1020">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'">
 <title>Sinduk Vault</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="pro-style.css">
+<link rel="stylesheet" href="pro-style.css">
 </head>
 <body>
 
 <section id="lock">
-  <img src="icon.svg" alt="" class="logo">
-  <h1>Sinduk Vault</h1>
-  <p id="pinTitle">Enter your PIN</p>
-  <div id="dots"></div>
-  <p id="pinMsg" role="alert"></p>
-  <div id="pad"></div>
+  <div id="pinBox">
+    <h1 id="pinTitle">Welcome back</h1>
+    <div id="dots"></div>
+    <p id="pinMsg" role="alert"></p>
+    <div id="pad"></div>
+    <button id="bioBtn" class="plain" hidden>Use fingerprint</button>
+  </div>
+  <div id="calcBox" hidden><div id="calcOut">0</div><div id="calcPad"></div></div>
 </section>
 
 <main id="app" hidden>
   <header>
-    <img src="icon.svg" alt=""><strong>Sinduk Vault</strong>
+    <strong>Vault</strong>
     <button id="settingsBtn" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
     <button id="lockBtn" aria-label="Lock"><svg class="ic" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
   </header>
-  <div class="summary" id="summary">
-    <p id="stats"></p>
-    <div class="meter"><i id="meter"></i></div>
-    <small id="space"></small>
-  </div>
-
   <input id="search" type="search" placeholder="Search by title" autocomplete="off">
-  <nav id="cats"></nav>
-  <div id="listHead" hidden><button id="backBtn" class="plain" aria-label="Back"></button><h2 id="listTitle"></h2></div>
-  <div class="bar" id="listBar">
+  <div id="home">
+    <button id="remind" hidden>No backup in the last 7 days. Tap to back up now.</button>
+    <nav id="tiles" class="grid"></nav>
+    <h4>FOLDERS</h4>
+    <nav id="folders" class="grid"></nav>
+    <div id="binRow"></div>
+    <small id="stats"></small>
+  </div>
+  <div id="listHead" hidden><button id="backBtn" class="plain" aria-label="Back"></button><h2 id="listTitle"></h2><button id="folderBtn" class="plain" aria-label="Folder options"></button></div>
+  <div class="bar" id="listBar" hidden>
     <select id="sort" aria-label="Sort"><option value="new">Newest</option><option value="name">Name</option><option value="size">Largest</option></select>
     <button id="selectBtn">Select</button>
   </div>
-  <div id="selBar" hidden><span id="selCount"></span><button data-sel="download">Download</button><button data-sel="share">Share</button><button data-sel="delete">Delete</button></div>
-  <ul id="list"></ul>
+  <div id="selBar" hidden><span id="selCount"></span><button data-sel="download">Download</button><button data-sel="move">Move</button><button data-sel="delete">Delete</button><button data-sel="undelete">Restore</button><button data-sel="forever">Delete forever</button></div>
+  <ul id="list" hidden></ul>
   <button id="fab" aria-label="Add">+</button>
 </main>
 
@@ -56,11 +59,11 @@
 <div id="dialog" hidden><div id="dialogBox"></div></div>
 <div id="busy" hidden><div><b id="busyText"></b><div class="meter"><i id="busyBar"></i></div></div></div>
 <div id="toast" hidden></div>
-<div id="cover" hidden><img src="icon.svg" alt=""></div>
+<div id="cover" hidden></div>
 
 <input id="pick" type="file" multiple hidden>
 <input id="restorePick" type="file" hidden>
+<script src="pro-features.js"></script>
 <script src="app.js"></script>
-  <script src="pro-features.js"></script>
 </body>
 </html>

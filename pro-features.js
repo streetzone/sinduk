@@ -1,8 +1,5 @@
-/* ===== Sinduk Pro v2 — Clean & Direct Upgrade Module ===== */
+/* Full screen video player, photo viewer and note toolbar */
 window.SindukPro = (function () {
-  const savedTheme = localStorage.getItem("sk-theme") || "gold";
-  document.documentElement.setAttribute("data-theme", savedTheme);
-
   const ICONS = {
     back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     play: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
@@ -28,16 +25,6 @@ window.SindukPro = (function () {
     const s = Math.floor(sec % 60);
     if (h > 0) return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
     return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-  }
-
-  function getJSON(k, def) {
-    try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(def)); } catch { return def; }
-  }
-  function setJSON(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
-
-  function setTheme(name) {
-    document.documentElement.setAttribute("data-theme", name);
-    localStorage.setItem("sk-theme", name);
   }
 
   /* ---- MX Player-Style Direct Video Player ---- */
@@ -72,10 +59,11 @@ window.SindukPro = (function () {
     closeBtn.innerHTML = ICONS.back;
     closeBtn.onclick = () => {
       v.pause();
-      v.src = "";
-      wrap.remove();
       if (opts.onClose) opts.onClose();
+      wrap.remove();
     };
+    v.onpause = () => { if (opts.onPause) opts.onPause(); };
+    if (opts.start) v.addEventListener("loadedmetadata", () => { v.currentTime = opts.start; showBadge("Resumed"); }, { once: true });
 
     const ttl = document.createElement("span");
     ttl.textContent = title || "Video";
@@ -248,6 +236,7 @@ window.SindukPro = (function () {
 
     wrap.append(v, top, bot, badge, unlockPill);
     document.body.append(wrap);
+    return v;
   }
 
   /* ---- In-Device Gallery-Style Direct Photo Viewer ---- */
@@ -411,157 +400,17 @@ window.SindukPro = (function () {
     updateCount();
   }
 
-  /* ---- Recycle Bin (30 Days) ---- */
-  function moveToTrash(item) {
-    const trash = getJSON("sk-trash", []);
-    trash.unshift({ ...item, deletedAt: Date.now() });
-    setJSON("sk-trash", trash);
-  }
-  function getTrash() {
-    const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-    const valid = getJSON("sk-trash", []).filter((i) => Date.now() - i.deletedAt < thirtyDays);
-    setJSON("sk-trash", valid);
-    return valid;
-  }
-
-  /* ---- Settings -> Pro Features & Themes Modal (NO floating star!) ---- */
-  function openProHub() {
-    const existing = document.querySelector(".pro-modal-backdrop");
-    if (existing) existing.remove();
-
-    const back = document.createElement("div"); back.className = "pro-modal-backdrop";
-    const sheet = document.createElement("div"); sheet.className = "pro-modal-sheet";
-
-    const head = document.createElement("div"); head.className = "pro-row";
-    head.style.marginTop = "0";
-    head.innerHTML = "<strong style='font-size:17px'>Pro Features & Themes</strong>";
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "pro-btn-ghost"; closeBtn.textContent = "Close";
-    closeBtn.onclick = () => back.remove();
-    head.append(closeBtn);
-
-    /* Multi-Theme */
-    const secTheme = document.createElement("div"); secTheme.className = "pro-section";
-    secTheme.innerHTML = "<div class='pro-section-title'>Multi-Theme</div>";
-    const grid = document.createElement("div"); grid.className = "theme-grid";
-    const curTheme = localStorage.getItem("sk-theme") || "gold";
-    [
-      ["gold", "Black & Gold", "#d4af37"],
-      ["blue", "Midnight Blue", "#38bdf8"],
-      ["emerald", "Emerald Dark", "#10b981"],
-      ["light", "Clean Light", "#2563eb"]
-    ].forEach(([id, label, color]) => {
-      const c = document.createElement("button");
-      c.className = "theme-card" + (curTheme === id ? " active" : "");
-      c.innerHTML = `<span class="theme-dot" style="background:${color}"></span><span>${label}</span>`;
-      c.onclick = () => {
-        setTheme(id);
-        grid.querySelectorAll(".theme-card").forEach((el) => el.classList.remove("active"));
-        c.classList.add("active");
-      };
-      grid.append(c);
-    });
-    secTheme.append(grid);
-
-    /* Folders / Albums */
-    const secFolder = document.createElement("div"); secFolder.className = "pro-section";
-    secFolder.innerHTML = "<div class='pro-section-title'>Folders & Albums</div>";
-    const fList = document.createElement("div");
-    const renderFolders = () => {
-      fList.innerHTML = "";
-      const arr = getJSON("sk-folders", ["Personal", "Documents", "Videos"]);
-      arr.forEach((f, idx) => {
-        const chip = document.createElement("span");
-        chip.className = "pro-chip";
-        const nm = document.createElement("span"); nm.textContent = f;
-        const del = document.createElement("button"); del.textContent = "×";
-        del.onclick = () => { arr.splice(idx, 1); setJSON("sk-folders", arr); renderFolders(); };
-        chip.append(nm, del);
-        fList.append(chip);
-      });
-    };
-    renderFolders();
-    const fRow = document.createElement("div"); fRow.className = "pro-row";
-    const fInp = document.createElement("input"); fInp.className = "pro-input"; fInp.placeholder = "New folder name";
-    const fAdd = document.createElement("button"); fAdd.className = "pro-btn"; fAdd.textContent = "Add";
-    fAdd.onclick = () => {
-      const v = fInp.value.trim(); if (!v) return;
-      const arr = getJSON("sk-folders", ["Personal", "Documents", "Videos"]);
-      if (!arr.includes(v)) { arr.push(v); setJSON("sk-folders", arr); }
-      fInp.value = ""; renderFolders();
-    };
-    fRow.append(fInp, fAdd);
-    secFolder.append(fList, fRow);
-
-    /* Privacy Controls: Decoy PIN + Shake-to-Lock */
-    const secSec = document.createElement("div"); secSec.className = "pro-section";
-    secSec.innerHTML = "<div class='pro-section-title'>Privacy Controls</div>";
-    const dRow = document.createElement("div"); dRow.className = "pro-row";
-    const dInp = document.createElement("input"); dInp.className = "pro-input"; dInp.type = "password";
-    dInp.placeholder = localStorage.getItem("sk-decoy-pin") ? "Decoy PIN active (change)" : "Set Decoy Vault PIN";
-    const dSave = document.createElement("button"); dSave.className = "pro-btn"; dSave.textContent = "Save";
-    dSave.onclick = () => {
-      if (dInp.value.trim().length >= 4) {
-        localStorage.setItem("sk-decoy-pin", dInp.value.trim());
-        dInp.value = "";
-        dInp.placeholder = "Decoy PIN saved";
-      }
-    };
-    dRow.append(dInp, dSave);
-
-    const sRow = document.createElement("div"); sRow.className = "pro-row";
-    const sLbl = document.createElement("span"); sLbl.style.fontSize = "13px"; sLbl.textContent = "Shake-to-Lock";
-    const sBtn = document.createElement("button"); sBtn.className = "pro-btn-ghost";
-    const syncShake = () => { sBtn.textContent = localStorage.getItem("sk-shake-lock") === "1" ? "ON" : "OFF"; };
-    syncShake();
-    sBtn.onclick = () => { localStorage.setItem("sk-shake-lock", localStorage.getItem("sk-shake-lock") === "1" ? "0" : "1"); syncShake(); };
-    sRow.append(sLbl, sBtn);
-    secSec.append(dRow, sRow);
-
-    /* Recycle Bin */
-    const secTrash = document.createElement("div"); secTrash.className = "pro-section";
-    const tItems = getTrash();
-    secTrash.innerHTML = `<div class='pro-section-title'>Recycle Bin (30 Days)</div><div style="font-size:12px;color:var(--muted)">${tItems.length} deleted item(s) stored</div>`;
-    if (tItems.length) {
-      const clr = document.createElement("button");
-      clr.className = "pro-btn-ghost"; clr.style.marginTop = "8px"; clr.textContent = "Empty Trash";
-      clr.onclick = () => { setJSON("sk-trash", []); secTrash.querySelector("div:nth-child(2)").textContent = "0 deleted item(s) stored"; };
-      secTrash.append(clr);
-    }
-
-    sheet.append(head, secTheme, secFolder, secSec, secTrash);
-    back.onclick = (e) => { if (e.target === back) back.remove(); };
-    back.append(sheet);
-    document.body.append(back);
-  }
-
-  /* Android Back button hook */
+  /* Android Back button */
   window.__closeProOverlay = () => {
-    const ov = document.querySelector(".mx-overlay, .pro-modal-backdrop");
-    if (ov) {
-      const vid = ov.querySelector("video");
-      if (vid) { vid.pause(); vid.src = ""; }
-      ov.remove();
-      return true;
-    }
-    return false;
+    const back = document.querySelector(".mx-overlay .mx-topbar button");
+    if (!back) return false;
+    back.click();
+    return true;
   };
 
-  /* Shake to lock */
-  let lastAcc = 0;
-  window.addEventListener("devicemotion", (e) => {
-    if (localStorage.getItem("sk-shake-lock") !== "1") return;
-    const a = e.accelerationIncludingGravity;
-    if (!a) return;
-    const mag = Math.abs(a.x) + Math.abs(a.y) + Math.abs(a.z);
-    if (Math.abs(mag - lastAcc) > 28 && typeof window.lock === "function") window.lock();
-    lastAcc = mag;
-  });
-
-  /* Auto-attach notes toolbar when any textarea opens */
   new MutationObserver(() => {
     document.querySelectorAll("textarea").forEach(attachNotesToolbar);
   }).observe(document.body, { childList: true, subtree: true });
 
-  return { openVideoPlayer, openPhotoViewer, setTheme, attachNotesToolbar, moveToTrash, getTrash, openProHub };
+  return { openVideoPlayer, openPhotoViewer };
 })();
